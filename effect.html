@@ -1,15 +1,18 @@
 <!doctype html><meta charset="utf-8"><style>
 body{margin:0;overflow:hidden;perspective:950px}
-#disc{position:absolute;transform-style:preserve-3d}
+.disc{position:absolute;transform-style:preserve-3d}
 img{position:absolute;width:100%;height:100%;object-fit:contain}
-#shade{position:absolute;background:radial-gradient(ellipse,#130c22a8,transparent 70%);height:35%}
-</style><body><div id="shade"></div><div id="disc"></div>
+.shade{position:absolute;background:radial-gradient(ellipse,#130c22a8,transparent 70%);height:35%}
+</style><body>
 <script src="motion.js"></script>
 <script>
 const key=new URLSearchParams(location.search).get("key");
 const channel=key && new BroadcastChannel(key);
-const disc=document.querySelector("#disc"), shadowEl=document.querySelector("#shade");
+
 async function prepare(t){
+  const disc=document.createElement("div"), shadowEl=document.createElement("div");
+  disc.className="disc";shadowEl.className="shade";
+  document.body.append(shadowEl,disc);
   disc.hidden=shadowEl.hidden=true;
   const art=new Image();
   art.src=t.src;
@@ -44,14 +47,18 @@ async function prepare(t){
 if(channel){
   let play;
   channel.onmessage=async({data})=>{
-    if(data==="launch")return play();
-    try{play=await prepare(data);channel.postMessage("ready")}
+    if(data.kind==="launch"){
+      for(const [id,start] of play??[])if(data.tokens.includes(id))start();
+      return;
+    }
+    try{play=await Promise.all(data.map(async t=>[t.id,await prepare(t)]));channel.postMessage("ready")}
     catch{channel.postMessage("error")}
   };
   channel.postMessage("hello");
 }else{
   document.body.style.cssText="height:100vh;background:#27203e";
-  prepare({src:"icon.svg",x:innerWidth/2,y:innerHeight/2,size:135,rotation:0,flip:1,vertical:1}).then(play=>play());
+  Promise.all([0,1,2].map(i=>prepare({src:"icon.svg",x:innerWidth/2+(i-1)*150,y:innerHeight/2,size:120,rotation:0,flip:1,vertical:1}))).then(plays=>plays.forEach(play=>play()));
 }
 </script>
+
 
