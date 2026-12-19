@@ -1,8 +1,6 @@
 <!doctype html><meta charset="utf-8">
 <script type="module">
 import OBR from "https://cdn.jsdelivr.net/npm/@owlbear-rodeo/sdk@3.1.0/+esm";
-import {register} from "./menu.js?v=11";
-OBR.onReady(()=>register(OBR));
+import {register} from "./menu.js?v=111";
+OBR.onReady(()=>register(OBR).catch(e=>OBR.notification.show("Ragdoll Token: "+e.message,"ERROR")));
 </script>
-
-

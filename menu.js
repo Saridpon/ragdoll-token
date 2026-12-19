@@ -29,7 +29,7 @@ export function register(obr) {
         };
       });
       opened=true;
-      await Promise.all([ready,obr.modal.open({id:modal,url:"effect.html?v=11&key="+key,
+      await Promise.all([ready,obr.modal.open({id:modal,url:"/ragdoll-token/effect.html?v=111&key="+key,
         fullScreen:true,hidePaper:true,hideBackdrop:true,disablePointerEvents:true}),
         local?wait(350):Promise.resolve()]);
       clearTimeout(timer);
@@ -75,9 +75,9 @@ export function register(obr) {
   const busy=new Set();
   return obr.contextMenu.create({
     id,
-    icons:[{icon:"icon.svg",label:"Dramatic Destroy",filter:{
-      max:1,every:[{key:"type",value:"IMAGE"},{key:"layer",value:"CHARACTER"},
-        {key:"locked",value:false},{key:"visible",value:true}]
+    icons:[{icon:"/ragdoll-token/icon.svg",label:"Dramatic Destroy",filter:{
+      every:[{key:"type",value:"IMAGE"},{key:"layer",value:"CHARACTER"}
+]
     }}],
     async onClick({items}){
       if(items.length!==1||!valid(items[0])||busy.has(items[0].id))return;
