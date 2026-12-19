@@ -1,45 +1,51 @@
 import assert from "node:assert/strict";
-import trajectory from "./motion.js";
+import {DURATION,flight} from "./board-motion.js";
 import {register} from "./menu.js";
+const token={type:"IMAGE",layer:"CHARACTER",visible:true,locked:false,id:"npc",scale:{x:1,y:1},image:{url:"test"},position:{x:250,y:250},rotation:23,metadata:{hp:5}};
+const bounds={center:{x:250,y:250},width:80,height:80};
+const map={min:{x:0,y:0},max:{x:500,y:500},center:{x:250,y:250}};
+let landings=new Set();
 for(let i=0;i<1000;i++){
- const x=Math.random()*800,y=Math.random()*600;
- const f=trajectory(800,600,x,y,90,Math.random);
- assert(f(.46).h>100 && f(.92).h===0 && f(1.1).h>0 && f(1.8).alpha===0);
- for(let j=0;j<=180;j++){
-  const p=f(j/100);
-  assert(Object.values(p).every(Number.isFinite));
-  assert(x+p.x>=-1e-6 && x+p.x<=800.001 && y+p.y>=-1e-6 && y+p.y<=600.001);
+ const f=flight(token,bounds,map,i);
+ const g=flight(token,bounds,map,i);
+ assert.deepEqual(f.landing,g.landing);
+ landings.add(JSON.stringify(f.landing));
+ const end=f.sample(DURATION,"defeat");
+ assert.deepEqual(end.position,f.landing);
+ assert.deepEqual(end.scale,token.scale);
+ assert.equal(end.rotation,token.rotation);
+ assert(f.sample(.43).height>0 && f.sample(.86).height===0 && f.sample(1).height>0);
+ assert(f.sample(DURATION,"destroy").scale.x<.02);
+ for(let j=0;j<=195;j++){
+  const p=f.sample(j/100);
+  assert([p.position.x,p.position.y,p.scale.x,p.scale.y,p.rotation].every(Number.isFinite));
+  assert(p.position.x>=39.999&&p.position.x<=460.001);
+  assert(p.position.y+p.height*.55>=39.999&&p.position.y+p.height*.55<=460.001);
  }
 }
-const token={type:"IMAGE",layer:"CHARACTER",visible:true,id:"npc",scale:{x:1,y:1},image:{url:"test"},position:{x:0,y:0}};
-const tokens=[token,{...token,id:"npc2"},{...token,id:"npc3"}];
-let peers=[],deleted=[],launch=[],failed=false,denied=false,partial=false;
-function client(role){
- let peer;
- return register({contextMenu:{create:m=>m},
- broadcast:{onMessage:(_,cb)=>peers.push({role,cb}),sendMessage:async(_,data)=>{for(const p of peers)if(p.role!==role)p.cb({data,senderId:role})}},
- scene:{items:{getItemBounds:()=>({center:token.position,width:80,height:80}),getItems:ids=>tokens.filter(t=>ids.includes(t.id)&&!deleted.includes(t.id)),deleteItems:ids=>{if(!denied)deleted.push(...(partial?ids.slice(0,1):ids))}}},
- viewport:{transformPoint:p=>p,getScale:()=>1},notification:{show:()=>{}},
- modal:{open:({url})=>{
- peer=new BroadcastChannel(new URL(url,"https://example.org").searchParams.get("key"));
- let descriptors;
- peer.onmessage=({data})=>{if(data.kind==="launch")launch.push({role,descriptors,tokens:data.tokens});else {descriptors=data;peer.postMessage(failed?"error":"ready")}};
- peer.postMessage("hello");
- },close:()=>peer?.close()}});
+assert(landings.size>990);
+const originals=[token,{...token,id:"npc2",position:{x:340,y:300}}];
+let items=structuredClone(originals), menus=[], frames=[],stopCount=0,deleteCount=0,errors=[];
+const sdk={contextMenu:{create:m=>menus.push(m)},scene:{items:{
+ getItems:filter=>typeof filter==="function"?[{id:"map",layer:"MAP",type:"IMAGE"}].filter(filter):items.filter(t=>filter.includes(t.id)),
+ getItemBounds:ids=>ids[0]==="map"?map:{...bounds,center:items.find(t=>t.id===ids[0]).position},
+ deleteItems:ids=>{deleteCount++;items=items.filter(t=>!ids.includes(t.id))},
+ updateItems:(selected,fn)=>{fn(items.filter(t=>selected.some(s=>s.id===t.id)))}
+}},interaction:{startItemInteraction:async selected=>{
+ const draft=structuredClone(selected);
+ return [fn=>{fn(draft);frames.push(structuredClone(draft))},()=>stopCount++];
+}},notification:{show:m=>errors.push(m)}};
+await register(sdk);
+const destroy=menus.find(m=>m.icons[0].label==="Dramatic Destroy");
+const defeat=menus.find(m=>m.icons[0].label==="Dramatic Defeat");
+await defeat.onClick({items:[{...token,locked:true}]});assert.equal(stopCount,0);
+await Promise.all([defeat.onClick({items}),defeat.onClick({items})]);
+assert.equal(stopCount,1);assert.equal(deleteCount,0);assert.equal(items.length,2);
+assert(frames.length>10);assert.equal(frames[0].length,2);
+for(let i=0;i<items.length;i++){
+ assert.notDeepEqual(items[i].position,originals[i].position);
+ assert.deepEqual({...items[i],position:originals[i].position},originals[i]);
+ assert.deepEqual(frames.at(-1)[i].position,items[i].position);
 }
-const gm=client("GM"),player=client("PLAYER");
-for(const items of [[],[{...token,locked:true}],[{...token,layer:"MAP"}]])await gm.onClick({items});
-failed=true;await player.onClick({items:tokens});failed=false;
-denied=true;await player.onClick({items:tokens});denied=false;
-assert.deepEqual(deleted,[]);assert.deepEqual(launch,[]);
-for(const actor of [player,gm]){
- await Promise.all([actor.onClick({items:tokens}),actor.onClick({items:tokens})]);
- assert.deepEqual(deleted,tokens.map(t=>t.id));assert.equal(launch.length,2);
- assert.deepEqual(launch[0].descriptors,launch[1].descriptors);
- assert.equal(new Set(launch[0].descriptors.map(t=>t.seed)).size,3);
- assert.deepEqual(launch[0].tokens,tokens.map(t=>t.id));
- deleted=[];launch=[];
-}
-partial=true;await player.onClick({items:tokens});assert.deepEqual(deleted,["npc"]);
-assert.equal(launch.length,2);assert.deepEqual(launch[0].tokens,["npc"]);assert.deepEqual(launch[1].tokens,["npc"]);
-console.log("PASS 1000 flights, batch of 3, both initiators, independent seeds, partial permissions, failures and duplicate clicks");
+await destroy.onClick({items});assert.equal(stopCount,2);assert.equal(deleteCount,1);assert.equal(items.length,0);assert.deepEqual(errors,[]);
+console.log("PASS 1000 board flights, map bounds, repeatable landings, defeat preserving IDs and metadata, multi-select, destroy, duplicate click and locked tokens");
