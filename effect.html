@@ -10,6 +10,7 @@ const key=new URLSearchParams(location.search).get("key");
 const channel=key && new BroadcastChannel(key);
 const disc=document.querySelector("#disc"), shadowEl=document.querySelector("#shade");
 async function prepare(t){
+  disc.hidden=shadowEl.hidden=true;
   const art=new Image();
   art.src=t.src;
   await art.decode();
@@ -24,7 +25,9 @@ async function prepare(t){
   }
   disc.style.transform="rotateZ("+t.rotation+"deg)";
   return ()=>{
-    const sample=trajectory(innerWidth,innerHeight,t.x,t.y,s,Math.random);
+    let state=t.seed ?? Math.floor(Math.random()*4294967296);
+    const sample=trajectory(innerWidth,innerHeight,t.x,t.y,s,()=>((state=(Math.imul(state,1664525)+1013904223)>>>0)/4294967296));
+    disc.hidden=shadowEl.hidden=false;
     const start=performance.now();
     function frame(now){
       const p=sample((now-start)/1000);
@@ -51,3 +54,4 @@ if(channel){
   prepare({src:"icon.svg",x:innerWidth/2,y:innerHeight/2,size:135,rotation:0,flip:1,vertical:1}).then(play=>play());
 }
 </script>
+

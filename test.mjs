@@ -11,21 +11,30 @@ for(let i=0;i<1000;i++){
   assert(x+p.x>=-1e-6 && x+p.x<=800.001 && y+p.y>=-1e-6 && y+p.y<=600.001);
  }
 }
-let role="GM",deleted=[],launched=0,failed=false,peer;
 const token={type:"IMAGE",layer:"CHARACTER",visible:true,id:"npc",scale:{x:1,y:1},image:{url:"test"},position:{x:0,y:0}};
-const menu=register({contextMenu:{create:m=>m},player:{getRole:()=>role},
- scene:{items:{getItemBounds:()=>({center:token.position,width:80,height:80}),getItems:()=>[token],deleteItems:ids=>deleted.push(...ids)}},
+let peers=[],deleted=[],launch=[],failed=false,denied=false;
+function client(role){
+ let peer;
+ return register({contextMenu:{create:m=>m},player:{getRole:()=>role},
+ broadcast:{onMessage:(_,cb)=>peers.push({role,cb}),sendMessage:async(_,data)=>{for(const p of peers)if(p.role!==role)p.cb({data,senderId:role})}},
+ scene:{items:{getItemBounds:()=>({center:token.position,width:80,height:80}),getItems:()=>deleted.length?[]:[token],deleteItems:ids=>{if(!denied)deleted.push(...ids)}}},
  viewport:{transformPoint:p=>p,getScale:()=>1},notification:{show:()=>{}},
  modal:{open:({url})=>{
- peer=new BroadcastChannel(url.split("=")[1]);
- peer.onmessage=({data})=>{if(data==="launch")launched++;else peer.postMessage(failed?"error":"ready")};
+ peer=new BroadcastChannel(new URL(url,"https://example.org").searchParams.get("key"));
+ let seed;
+ peer.onmessage=({data})=>{if(data==="launch")launch.push({role,seed});else {seed=data.seed;peer.postMessage(failed?"error":"ready")}};
  peer.postMessage("hello");
  },close:()=>peer?.close()}});
-assert.equal(menu.icons[0].label,"Dramatic Destroy");
-for(const items of [[],[token,token],[{...token,locked:true}],[{...token,layer:"MAP"}]])await menu.onClick({items});
-role="PLAYER"; await menu.onClick({items:[token]});
-role="GM"; failed=true; await menu.onClick({items:[token]});
-assert.deepEqual(deleted,[]);
-failed=false; await Promise.all([menu.onClick({items:[token]}),menu.onClick({items:[token]})]);
-assert.deepEqual(deleted,["npc"]);assert.equal(launched,1);
-console.log("PASS 1000 flights and simulated menu, GM, lock, map, loading failure, double click, launch and deletion");
+}
+const gm=client("GM"),player=client("PLAYER");
+for(const items of [[],[token,token],[{...token,locked:true}],[{...token,layer:"MAP"}]])await gm.onClick({items});
+failed=true;await player.onClick({items:[token]});failed=false;
+denied=true;await player.onClick({items:[token]});denied=false;
+assert.deepEqual(deleted,[]);assert.deepEqual(launch,[]);
+for(const actor of [player,gm]){
+ await Promise.all([actor.onClick({items:[token]}),actor.onClick({items:[token]})]);
+ assert.deepEqual(deleted,["npc"]);assert.equal(launch.length,2);
+ assert.equal(launch[0].seed,launch[1].seed);assert.notEqual(launch[0].role,launch[1].role);
+ deleted=[];launch=[];
+}
+console.log("PASS 1000 flights, two clients, both initiators, permissions, failures and duplicate clicks");
