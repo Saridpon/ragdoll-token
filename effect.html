@@ -1,0 +1,53 @@
+<!doctype html><meta charset="utf-8"><style>
+body{margin:0;overflow:hidden;perspective:950px}
+#disc{position:absolute;transform-style:preserve-3d}
+img{position:absolute;width:100%;height:100%;object-fit:contain}
+#shade{position:absolute;background:radial-gradient(ellipse,#130c22a8,transparent 70%);height:35%}
+</style><body><div id="shade"></div><div id="disc"></div>
+<script src="motion.js"></script>
+<script>
+const key=new URLSearchParams(location.search).get("key");
+const channel=key && new BroadcastChannel(key);
+const disc=document.querySelector("#disc"), shadowEl=document.querySelector("#shade");
+async function prepare(t){
+  const art=new Image();
+  art.src=t.src;
+  await art.decode();
+  const s=Math.min(t.size,innerHeight*.65);
+  disc.style.cssText="width:"+s+"px;height:"+s+"px;left:"+(t.x-s/2)+"px;top:"+(t.y-s/2)+"px";
+  shadowEl.style.cssText="width:"+s+"px;height:"+s*.38+"px;left:"+(t.x-s/2)+"px;top:"+(t.y-s*.19)+"px";
+  for(let i=-6;i<=6;i++){
+    const layer=art.cloneNode();
+    layer.style.transform="translateZ("+i*s*.009+"px) scale("+t.flip+","+t.vertical+")";
+    if(Math.abs(i)<6)layer.style.filter="brightness(0) invert("+ (i===4?'.95':'.3') +") sepia(1) saturate(4)";
+    disc.append(layer);
+  }
+  disc.style.transform="rotateZ("+t.rotation+"deg)";
+  return ()=>{
+    const sample=trajectory(innerWidth,innerHeight,t.x,t.y,s,Math.random);
+    const start=performance.now();
+    function frame(now){
+      const p=sample((now-start)/1000);
+      disc.style.transform="translate3d("+p.x+"px,"+(p.y-p.h*.48)+"px,"+p.h+"px) rotateZ("+(t.rotation+p.roll)+"deg) rotateX("+p.pitch+"deg) rotateY("+p.yaw+"deg)";
+      disc.style.opacity=p.alpha;
+      shadowEl.style.transform="translate("+p.x+"px,"+p.y+"px) scale("+(1-p.h/600)+")";
+      shadowEl.style.opacity=p.alpha*(1-p.h/450);
+      if(p.alpha>0)requestAnimationFrame(frame);
+      else if(!channel)document.title="PASS • landed";
+    }
+    requestAnimationFrame(frame);
+  };
+}
+if(channel){
+  let play;
+  channel.onmessage=async({data})=>{
+    if(data==="launch")return play();
+    try{play=await prepare(data);channel.postMessage("ready")}
+    catch{channel.postMessage("error")}
+  };
+  channel.postMessage("hello");
+}else{
+  document.body.style.cssText="height:100vh;background:#27203e";
+  prepare({src:"icon.svg",x:innerWidth/2,y:innerHeight/2,size:135,rotation:0,flip:1,vertical:1}).then(play=>play());
+}
+</script>
